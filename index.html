@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>PONG</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background: #0a0c1a;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    }
+    .game-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 12px 10px 20px 10px;
+    }
+    canvas {
+      display: block;
+      background: linear-gradient(145deg, #0a1030, #050814);
+      border-radius: 24px;
+      box-shadow: 0 0 30px rgba(0, 255, 255, 0.2);
+      width: min(95vw, 450px);
+      height: min(65vw, 310px);
+      touch-action: none;
+    }
+    .score {
+      display: flex;
+      justify-content: center;
+      gap: 35px;
+      margin-bottom: 12px;
+      font-weight: 900;
+      font-size: 32px;
+      color: #fff;
+      text-shadow: 0 0 10px #0ff;
+    }
+    .score span {
+      background: rgba(0,30,50,0.6);
+      padding: 4px 24px;
+      border-radius: 50px;
+      backdrop-filter: blur(4px);
+      letter-spacing: 2px;
+    }
+    .controls {
+      display: flex;
+      gap: 40px;
+      margin-top: 18px;
+    }
+    .ctrl-btn {
+      width: 70px;
+      height: 70px;
+      border-radius: 70px;
+      background: rgba(0, 180, 200, 0.85);
+      border: 2.5px solid #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 48px;
+      font-weight: bold;
+      color: white;
+      box-shadow: 0 5px 0 #005f6b;
+      transition: 0.04s linear;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .ctrl-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #005f6b;
+    }
+    .restart-btn {
+      margin-top: 15px;
+      background: #2a3f6e;
+      border: none;
+      color: white;
+      padding: 8px 28px;
+      border-radius: 40px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0,255,255,0.3);
+    }
+    .restart-btn:active {
+      transform: scale(0.96);
+    }
+    @media (max-width: 500px) {
+      .ctrl-btn { width: 60px; height: 60px; font-size: 38px; }
+      .score span { padding: 2px 18px; font-size: 26px; }
+      .score { gap: 25px; }
+    }
+  </style>
+</head>
+<body>
+<div class="game-container">
+  <div class="score">
+    <span>👤 <span id="playerScore">0</span></span>
+    <span>🤖 <span id="botScore">0</span></span>
+  </div>
+  <canvas id="pongCanvas" width="450" height="310"></canvas>
+  <div class="controls">
+    <div class="ctrl-btn" id="leftBtn">◀</div>
+    <div class="ctrl-btn" id="rightBtn">▶</div>
+  </div>
+  <button class="restart-btn" id="restartBtn">🔄 Новая игра</button>
+</div>
+
+<script>
+  (function(){
+    const canvas = document.getElementById('pongCanvas');
+    const ctx = canvas.getContext('2d');
+    const playerScoreSpan = document.getElementById('playerScore');
+    const botScoreSpan = document.getElementById('botScore');
+    const leftBtn = document.getElementById('leftBtn');
+    const rightBtn = document.getElementById('rightBtn');
+    const restartBtn = document.getElementById('restartBtn');
+    
+    // РАЗМЕРЫ (фикс для чёткости)
+    let W = canvas.width = Math.min(window.innerWidth - 30, 470);
+    let H = canvas.height = Math.min(window.innerHeight * 0.45, 340);
+    
+    window.addEventListener('resize', () => {
+      W = canvas.width = Math.min(window.innerWidth - 30, 470);
+      H = canvas.height = Math.min(window.innerHeight * 0.45, 340);
+      if(gameActive) {
+        playerX = Math.min(Math.max(playerX, 0), W - paddleW);
+        botX = Math.min(Math.max(botX, 0), W - paddleW);
+      } else {
+        playerX = (W - paddleW) / 2;
+      }
+    });
+    
+    // Параметры
+    let paddleW = 78, paddleH = 14;
+    let playerX = (W - paddleW) / 2;
+    let playerY = H - paddleH - 8;
+    let botX = (W - paddleW) / 2;
+    let botY = 10;
+    
+    let ball = { x: W/2, y: H/2, r: 7, vx: 3.2, vy: 3.2 };
+    let playerScore = 0, botScore = 0;
+    let gameActive = true;
+    let leftPressed = false, rightPressed = false;
+    let moveSpeed = 7.2;
+    
+    function resetBall() {
+      ball.x = W/2;
+      ball.y = H/2;
+      let dir = (Math.random() > 0.5 ? 1 : -1);
+      ball.vx = (Math.random() * 2.5 + 2.8) * dir;
+      ball.vy = (Math.random() * 2 + 3);
+      if(Math.abs(ball.vx) < 2.2) ball.vx = ball.vx > 0 ? 2.8 : -2.8;
+    }
+    
+    function updateGame() {
+      if(!gameActive) return;
+      
+      if(leftPressed) playerX -= moveSpeed;
+      if(rightPressed) playerX += moveSpeed;
+      playerX = Math.min(Math.max(playerX, 0), W - paddleW);
+      
+      // ---- ИИ (идеальный, непобедимый) ----
+      if(ball.vy < 0) { 
+        let t = (botY + paddleH/2 - ball.y) / ball.vy;
+        if(t > 0) {
+          let targetX = ball.x + ball.vx * t;
+          botX = targetX - paddleW/2;
+        }
+      }
+      botX = Math.min(Math.max(botX, 0), W - paddleW);
+      
+      // движение мяча
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+      
+      // стены лево/право
+      if(ball.x - ball.r <= 0) { ball.x = ball.r; ball.vx = -ball.vx; }
+      if(ball.x + ball.r >= W) { ball.x = W - ball.r; ball.vx = -ball.vx; }
+      
+      // ГОЛЫ
+      if(ball.y - ball.r <= 0) { 
+        playerScore++; 
+        playerScoreSpan.innerText = playerScore;
+        resetBall();
+      }
+      if(ball.y + ball.r >= H) { 
+        botScore++; 
+        botScoreSpan.innerText = botScore;
+        resetBall();
+      }
+      
+      // коллизия с игроком
+      if(ball.y + ball.r >= playerY && ball.y - ball.r <= playerY + paddleH) {
+        if(ball.x + ball.r >= playerX && ball.x - ball.r <= playerX + paddleW) {
+          let hitPos = (ball.x - playerX) / paddleW;
+          let angle = (hitPos - 0.5) * 1.8;
+          let speed = Math.hypot(ball.vx, ball.vy);
+          let newSpeed = Math.min(speed + 0.4, 7.5);
+          let dirY = -1;
+          ball.vx = (ball.vx + angle * 2.2) * (newSpeed / speed);
+          ball.vy = dirY * newSpeed;
+          if(Math.abs(ball.vx) < 2) ball.vx = ball.vx > 0 ? 2.5 : -2.5;
+          ball.y = playerY - ball.r;
+          if(navigator.vibrate) navigator.vibrate(15);
+        }
+      }
+      
+      // коллизия с ботом
+      if(ball.y - ball.r <= botY + paddleH && ball.y + ball.r >= botY) {
+        if(ball.x + ball.r >= botX && ball.x - ball.r <= botX + paddleW) {
+          let hitPos = (ball.x - botX) / paddleW;
+          let angle = (hitPos - 0.5) * 1.6;
+          ball.vx += angle * 1.8;
+          ball.vy = Math.abs(ball.vy) + 0.15;
+          if(Math.abs(ball.vx) > 7) ball.vx = ball.vx > 0 ? 7 : -7;
+          if(ball.vy > 7) ball.vy = 7;
+          ball.y = botY + paddleH + ball.r;
+          if(navigator.vibrate) navigator.vibrate(12);
+        }
+      }
+    }
+    
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      // фон с сеткой
+      ctx.fillStyle = "#0c1030";
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = "#2affdd30";
+      ctx.lineWidth = 1;
+      for(let i=0;i<6;i++) {
+        ctx.beginPath();
+        ctx.setLineDash([6, 10]);
+        ctx.moveTo(0, i*H/6);
+        ctx.lineTo(W, i*H/6);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.strokeStyle = "#3efff0aa";
+      ctx.lineWidth = 2.5;
+      ctx.moveTo(W/2, 0);
+      ctx.lineTo(W/2, H);
+      ctx.stroke();
+      
+      // ракетки
+      ctx.shadowBlur = 8;
+      ctx.shadowColor = "#0ff";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(playerX, playerY, paddleW, paddleH);
+      ctx.fillStyle = "#2ef7f0";
+      ctx.fillRect(playerX+2, playerY+2, paddleW-4, paddleH-4);
+      
+      ctx.fillStyle = "#ff88dd";
+      ctx.fillRect(botX, botY, paddleW, paddleH);
+      ctx.fillStyle = "#ffc0f0";
+      ctx.fillRect(botX+2, botY+2, paddleW-4, paddleH-4);
+      
+      // мяч
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+      ctx.fillStyle = "#ffef80";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r-2, 0, Math.PI*2);
+      ctx.fillStyle = "#ffaa33";
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      
+      requestAnimationFrame(draw);
+    }
+    
+    function gameLoop() {
+      updateGame();
+      requestAnimationFrame(gameLoop);
+    }
+    
+    function restartGame() {
+      playerScore = 0;
+      botScore = 0;
+      playerScoreSpan.innerText = "0";
+      botScoreSpan.innerText = "0";
+      playerX = (W - paddleW) / 2;
+      botX = (W - paddleW) / 2;
+      ball.x = W/2;
+      ball.y = H/2;
+      let dir = (Math.random() > 0.5 ? 1 : -1);
+      ball.vx = (Math.random() * 2.5 + 2.8) * dir;
+      ball.vy = (Math.random() * 2 + 3);
+      gameActive = true;
+    }
+    
+    // управление
+    leftBtn.addEventListener('touchstart', (e) => { leftPressed = true; e.preventDefault(); });
+    leftBtn.addEventListener('touchend', () => { leftPressed = false; });
+    rightBtn.addEventListener('touchstart', (e) => { rightPressed = true; e.preventDefault(); });
+    rightBtn.addEventListener('touchend', () => { rightPressed = false; });
+    leftBtn.addEventListener('mousedown', () => leftPressed = true);
+    leftBtn.addEventListener('mouseup', () => leftPressed = false);
+    rightBtn.addEventListener('mousedown', () => rightPressed = true);
+    rightBtn.addEventListener('mouseup', () => rightPressed = false);
+    
+    // свайп по канвасу
+    let touchX = null;
+    canvas.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; e.preventDefault(); });
+    canvas.addEventListener('touchmove', (e) => {
+      if(touchX !== null && gameActive) {
+        let delta = e.touches[0].clientX - touchX;
+        playerX += delta * 1.1;
+        playerX = Math.min(Math.max(playerX, 0), W - paddleW);
+        touchX = e.touches[0].clientX;
+      }
+      e.preventDefault();
+    });
+    canvas.addEventListener('touchend', () => { touchX = null; });
+    
+    restartBtn.addEventListener('click', restartGame);
+    
+    resetBall();
+    gameLoop();
+    draw();
+  })();
+</script>
+</body>
+</html>
